@@ -207,6 +207,9 @@ export default function ThermalReceiptModal({ order, orders, isOpen, onClose }: 
                   <div className="text-center space-y-1 text-[10px] pt-1">
                     <div className="font-bold uppercase tracking-wider">Terms & Conditions</div>
                     <div className="text-[9.5px]">Thank you for doing business with us.</div>
+                    <div className="text-[8.5px] pt-1 text-neutral-600">
+                      Engineered by <span className="font-bold text-black">faiz_imam__</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -404,6 +407,9 @@ export default function ThermalReceiptModal({ order, orders, isOpen, onClose }: 
                   Terms & Conditions
                 </div>
                 <div style={{ fontSize: '9.5px' }}>Thank you for doing business with us.</div>
+                <div style={{ fontSize: '8.5px', marginTop: '4px' }}>
+                  Engineered by <span style={{ fontWeight: 'bold' }}>faiz_imam__</span>
+                </div>
               </div>
             </div>
           );
