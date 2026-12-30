@@ -68,26 +68,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session || !session.user) {
-      return NextResponse.json(
-        { error: 'Please sign in with Google to place your order and track it anytime.' },
-        { status: 401 }
-      );
-    }
-
-    let userId: string | null = (session.user as any)?.id || null;
-    if (!userId && session.user.email) {
+    let userId: string | null = (session?.user as any)?.id || null;
+    if (!userId && session?.user?.email) {
       const userList = await db.select().from(users).where(eq(users.email, session.user.email));
       if (userList.length > 0) {
         userId = userList[0].id;
       }
-    }
-
-    if (!userId) {
-      return NextResponse.json(
-        { error: 'Valid user session required. Please sign in with Google to continue.' },
-        { status: 401 }
-      );
     }
 
     const body = await request.json();
@@ -321,7 +307,7 @@ export async function POST(request: Request) {
     }
 
 
-    const estimatedPointsEarned = Math.floor(totalAmount / 100) * 5;
+    const estimatedPointsEarned = userId ? Math.floor(totalAmount / 100) * 5 : 0;
 
     return NextResponse.json({
       success: true,
