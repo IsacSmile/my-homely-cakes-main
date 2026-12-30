@@ -61,7 +61,8 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
   const safeMobile = escapeHtml(params.mobile);
   const safeNotes = params.notes ? escapeHtml(params.notes) : '';
 
-  const emailSubject = `🎂 New Order #${params.orderNumber} from ${params.customerName} (₹${params.totalAmount})`;
+  const formattedOrderNumber = params.orderNumber.startsWith('#') ? params.orderNumber : `#${params.orderNumber}`;
+  const emailSubject = `🎂 New Order ${formattedOrderNumber} from ${params.customerName} (₹${params.totalAmount})`;
 
   const emailHtml = `
     <!DOCTYPE html>
@@ -237,10 +238,12 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
   ).trim();
 
   let remainingRecipients = [...recipients];
+  const errors: string[] = [];
 
   if (resendApiKey) {
     const resendClient = new Resend(resendApiKey);
     const failedRecipients: string[] = [];
+    let lastMessageId: string | undefined;
 
     for (const recipient of recipients) {
       try {
@@ -252,23 +255,28 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
         });
 
         if (res.error || !res.data?.id) {
+          const errMsg = res.error?.message || JSON.stringify(res.error) || 'Missing message ID';
           console.error(`[RESEND ERROR] Failed sending to ${recipient}:`, res.error || 'Missing message ID');
+          errors.push(`Resend (${recipient}): ${errMsg}`);
           failedRecipients.push(recipient);
         } else {
+          lastMessageId = res.data.id;
           console.log(`[RESEND SUCCESS] Sent order notification to ${recipient} (ID: ${res.data.id})`);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error(`[RESEND ERROR] Exception sending to ${recipient}:`, err);
+        errors.push(`Resend (${recipient}): ${err?.message || 'Exception'}`);
         failedRecipients.push(recipient);
       }
     }
 
     remainingRecipients = failedRecipients;
     if (remainingRecipients.length === 0) {
-      return { success: true, provider: 'resend' as const };
+      return { success: true, provider: 'resend' as const, messageId: lastMessageId };
     }
   } else {
     console.warn('[RESEND SKIPPED] RESEND_API_KEY is not configured; falling back to Gmail SMTP.');
+    errors.push('RESEND_API_KEY is missing in both server environment and DB settings.');
   }
 
   // 2. Secondary Engine: Gmail Direct SMTP Fallback (only for unsent/failed recipients)
@@ -285,6 +293,7 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
         },
       });
 
+      let lastMessageId: string | undefined;
       for (const recipient of remainingRecipients) {
         const info = await transporter.sendMail({
           from: `"MyHomelyCake Orders" <${gmailUser}>`,
@@ -293,14 +302,18 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
           html: emailHtml,
         });
 
+        lastMessageId = info.messageId;
         console.log(`[GMAIL SMTP FALLBACK SUCCESS] Sent order notification to ${recipient} (Message ID: ${info.messageId})`);
       }
 
-      return { success: true, provider: 'gmail_smtp' as const };
-    } catch (smtpErr) {
+      return { success: true, provider: 'gmail_smtp' as const, messageId: lastMessageId };
+    } catch (smtpErr: any) {
       console.error('[GMAIL SMTP ERROR] Fallback email sending failed:', smtpErr);
+      errors.push(`Gmail SMTP: ${smtpErr?.message || 'Failed'}`);
     }
+  } else if (remainingRecipients.length > 0) {
+    errors.push('Gmail SMTP fallback credentials (GMAIL_USER / GMAIL_APP_PASSWORD) are not configured.');
   }
 
-  return { success: false };
+  return { success: false, error: errors.join(' | ') || 'Email delivery failed' };
 }

@@ -19,7 +19,7 @@ export async function GET() {
     return acc;
   }, {} as Record<string, string>);
 
-  const defaultNotificationEmail = process.env.ADMIN_NOTIFICATION_EMAIL || 'faizdevandco@gmail.com';
+  const defaultNotificationEmail = process.env.ADMIN_NOTIFICATION_EMAIL || 'myhomelycakes@gmail.com';
 
   return NextResponse.json({
     email: admin.email,
@@ -27,6 +27,8 @@ export async function GET() {
     notificationEmail: settingsMap.admin_email || defaultNotificationEmail,
     resendApiKey: settingsMap.resend_api_key || '',
     resendFromEmail: settingsMap.resend_from_email || '',
+    hasEnvResendKey: Boolean(process.env.RESEND_API_KEY?.trim()),
+    envResendFrom: process.env.RESEND_FROM_EMAIL || '',
   });
 }
 

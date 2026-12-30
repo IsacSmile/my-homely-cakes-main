@@ -37,6 +37,9 @@ export default function AdminSettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isSavingHero, setIsSavingHero] = useState(false);
   const [isSavingNotification, setIsSavingNotification] = useState(false);
+  const [hasEnvResendKey, setHasEnvResendKey] = useState<boolean | null>(null);
+  const [isTestingEmail, setIsTestingEmail] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<{ success: boolean; message: string } | null>(null);
   
   const [message, setMessage] = useState('');
   const [heroMessage, setHeroMessage] = useState('');
@@ -56,9 +59,10 @@ export default function AdminSettingsPage() {
         if (settingsData) {
           setEmail(settingsData.email || '');
           setNewEmail(settingsData.email || '');
-          setNotificationEmail(settingsData.notificationEmail || 'faizdevandco@gmail.com');
+          setNotificationEmail(settingsData.notificationEmail || 'myhomelycakes@gmail.com');
           setResendApiKey(settingsData.resendApiKey || '');
           setResendFromEmail(settingsData.resendFromEmail || '');
+          setHasEnvResendKey(Boolean(settingsData.hasEnvResendKey));
         }
 
         if (heroData) {
@@ -147,6 +151,65 @@ export default function AdminSettingsPage() {
       copy[index] = { ...copy[index], [field]: value };
       return copy;
     });
+  };
+
+  const handleSaveNotificationSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotificationMessage('');
+    setNotificationError('');
+    setIsSavingNotification(true);
+
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          notificationEmail,
+          resendApiKey,
+          resendFromEmail,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNotificationMessage('Order notification & Resend settings saved!');
+        showToast?.({
+          type: 'success',
+          title: 'Notification Settings Saved',
+          message: 'Order email and Resend settings updated.',
+        });
+      } else {
+        setNotificationError(data.error || 'Failed to save notification settings.');
+      }
+    } catch {
+      setNotificationError('Network error saving notification settings.');
+    } finally {
+      setIsSavingNotification(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    setTestEmailResult(null);
+    setIsTestingEmail(true);
+    try {
+      const res = await fetch('/api/admin/test-email', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        setTestEmailResult({
+          success: true,
+          message: `Test email sent to ${data.recipient} via ${data.provider}${data.messageId ? ` (ID: ${data.messageId})` : ''}`,
+        });
+      } else {
+        setTestEmailResult({
+          success: false,
+          message: `${data.error || 'Failed to send test email'} (env key: ${data.hasEnvResendKey ? 'yes' : 'no'}, db key: ${data.hasDbResendKey ? 'yes' : 'no'})`,
+        });
+      }
+    } catch {
+      setTestEmailResult({ success: false, message: 'Network error triggering test email.' });
+    } finally {
+      setIsTestingEmail(false);
+    }
   };
 
   const handleSaveHeroSettings = async (e: React.FormEvent) => {
@@ -553,6 +616,114 @@ export default function AdminSettingsPage() {
       </form>
 
 
+
+      {/* STORE EMAIL & RESEND SETTINGS CARD */}
+      <form onSubmit={handleSaveNotificationSettings} className="bg-white rounded-3xl p-6 md:p-8 border border-bakery-200 shadow-soft space-y-6">
+        <div className="border-b border-bakery-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-lg font-bold text-bakery-chocolate flex items-center gap-2">
+              <Mail className="w-5 h-5 text-amber-700" />
+              <span>Order Email &amp; Resend API Settings</span>
+            </h3>
+            <p className="text-[11px] text-bakery-600 mt-0.5">
+              Configure where order alerts are delivered and override Resend API credentials in the database if needed.
+            </p>
+          </div>
+          {hasEnvResendKey !== null && (
+            <span className={`text-[11px] font-bold px-3 py-1 rounded-full border shrink-0 ${hasEnvResendKey ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'}`}>
+              Server Env RESEND_API_KEY: {hasEnvResendKey ? 'Detected' : 'Missing'}
+            </span>
+          )}
+        </div>
+
+        {notificationMessage && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{notificationMessage}</span>
+          </div>
+        )}
+
+        {notificationError && (
+          <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl text-xs font-semibold flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{notificationError}</span>
+          </div>
+        )}
+
+        {testEmailResult && (
+          <div className={`p-4 rounded-2xl text-xs font-semibold flex items-center gap-2 border ${testEmailResult.success ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
+            {testEmailResult.success
+              ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              : <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />}
+            <span className="break-all">{testEmailResult.message}</span>
+          </div>
+        )}
+
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-bold text-bakery-800 block mb-1">
+              Admin Notification Email(s)
+            </label>
+            <input
+              type="text"
+              required
+              value={notificationEmail}
+              onChange={(e) => setNotificationEmail(e.target.value)}
+              placeholder="myhomelycakes@gmail.com"
+              className="w-full bg-bakery-50 border border-bakery-200 rounded-xl px-3.5 py-2.5 text-xs text-bakery-chocolate focus:outline-none focus:border-amber-600"
+            />
+            <p className="text-[10px] text-bakery-500 mt-1">Comma-separated if sending to multiple addresses.</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-bakery-800 block mb-1">
+                Resend API Key (DB override, optional if set in server env)
+              </label>
+              <input
+                type="password"
+                value={resendApiKey}
+                onChange={(e) => setResendApiKey(e.target.value)}
+                placeholder="re_..."
+                className="w-full bg-bakery-50 border border-bakery-200 rounded-xl px-3.5 py-2.5 text-xs text-bakery-chocolate focus:outline-none focus:border-amber-600"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-bakery-800 block mb-1">
+                Resend From Email (optional)
+              </label>
+              <input
+                type="text"
+                value={resendFromEmail}
+                onChange={(e) => setResendFromEmail(e.target.value)}
+                placeholder="MyHomelyCake Orders <orders@myhomelycakes.com>"
+                className="w-full bg-bakery-50 border border-bakery-200 rounded-xl px-3.5 py-2.5 text-xs text-bakery-chocolate focus:outline-none focus:border-amber-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button
+            type="submit"
+            disabled={isSavingNotification}
+            className="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-bold py-3 rounded-2xl text-xs shadow-soft transition-all active:scale-95 disabled:opacity-50 min-h-[44px] cursor-pointer"
+          >
+            {isSavingNotification ? 'Saving Email Settings...' : 'Save Email & Resend Settings'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSendTestEmail}
+            disabled={isTestingEmail}
+            className="sm:w-auto px-6 bg-bakery-chocolate hover:bg-bakery-900 text-white font-bold py-3 rounded-2xl text-xs shadow-soft transition-all active:scale-95 disabled:opacity-50 min-h-[44px] cursor-pointer flex items-center justify-center gap-2"
+          >
+            {isTestingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+            <span>{isTestingEmail ? 'Sending Test...' : 'Send Test Order Email'}</span>
+          </button>
+        </div>
+      </form>
 
       {/* ACCOUNT CREDENTIALS SETTINGS CARD */}
       <form onSubmit={handleSaveAccountSettings} className="bg-white rounded-3xl p-6 md:p-8 border border-bakery-200 shadow-soft space-y-6">
