@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { orders, products, offers, settings, users, pointsTransactions } from '@/db/schema';
-import { eq, desc, gte, lte, and } from 'drizzle-orm';
+import { eq, desc, gte, lte, and, inArray } from 'drizzle-orm';
 import { sendAdminOrderEmail } from '@/lib/notifications';
 import { getAdminFromCookies } from '@/lib/auth';
 import { parseProductVariants, getDiscountedPrice } from '@/lib/pricing';
@@ -281,8 +281,20 @@ export async function POST(request: Request) {
 
     // Dispatch Email Notification to Admin (Awaited to ensure completion on Vercel Serverless)
     try {
-      const adminEmailSetting = await db.select().from(settings).where(eq(settings.key, 'admin_email')).get();
-      const adminEmail = adminEmailSetting?.value || process.env.ADMIN_NOTIFICATION_EMAIL || 'myhomelycakes@gmail.com';
+      const emailSettings = await db
+        .select()
+        .from(settings)
+        .where(inArray(settings.key, ['admin_email', 'resend_api_key', 'resend_from_email']))
+        .all();
+
+      const settingsMap = (emailSettings || []).reduce((acc: Record<string, string>, curr: any) => {
+        if (curr?.key) acc[curr.key] = curr.value || '';
+        return acc;
+      }, {});
+
+      const adminEmail = settingsMap.admin_email || process.env.ADMIN_NOTIFICATION_EMAIL || 'myhomelycakes@gmail.com';
+      const resendApiKey = settingsMap.resend_api_key || undefined;
+      const resendFromEmail = settingsMap.resend_from_email || undefined;
 
       const deliveryDisplay = deliveryDate && deliveryTime
         ? `${deliveryDate} at ${deliveryTime}`
@@ -301,6 +313,8 @@ export async function POST(request: Request) {
         itemsSummary: itemsSummaryText,
         totalAmount,
         adminEmail,
+        resendApiKey,
+        resendFromEmail,
       });
     } catch (err) {
       console.error('Order email notification error:', err);

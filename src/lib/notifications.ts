@@ -9,6 +9,17 @@ export interface SendEmailParams {
   itemsSummary: string;
   totalAmount: number;
   adminEmail?: string | string[];
+  resendApiKey?: string;
+  resendFromEmail?: string;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function parseItemsToRows(itemsSummary: string): string {
@@ -17,7 +28,7 @@ function parseItemsToRows(itemsSummary: string): string {
   const lines = itemsSummary.split('\n').map(l => l.trim()).filter(Boolean);
   return lines.map(line => {
     // Expected format: "- Chocolate Cake (3kg) x 2 = ₹2000" or similar
-    const cleanLine = line.replace(/^[-\s]+/, '');
+    const cleanLine = escapeHtml(line.replace(/^[-\s]+/, ''));
     return `
       <tr style="border-bottom: 1px solid #FDF6E2;">
         <td style="padding: 12px 14px; color: #451A03; font-weight: 600; font-size: 14px;">${cleanLine}</td>
@@ -27,8 +38,6 @@ function parseItemsToRows(itemsSummary: string): string {
 }
 
 export async function sendAdminOrderEmail(params: SendEmailParams) {
-  const gmailUser = process.env.GMAIL_USER || 'myhomelycakes@gmail.com';
-  const gmailPass = process.env.GMAIL_APP_PASSWORD || 'cmwjotzqkefouhak';
   const defaultTargetEmail = process.env.ADMIN_NOTIFICATION_EMAIL || 'myhomelycakes@gmail.com';
 
   // Parse target emails
@@ -39,14 +48,18 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
     recipients = params.adminEmail.split(',').map(e => e.trim()).filter(e => e.length > 0 && e.includes('@'));
   }
 
-  if (recipients.length === 0 || !recipients.includes(defaultTargetEmail)) {
-    recipients.unshift(defaultTargetEmail);
+  if (recipients.length === 0) {
+    recipients.push(defaultTargetEmail);
   }
 
   recipients = Array.from(new Set(recipients));
 
   const cleanMobileNum = params.mobile.replace(/\D/g, '');
   const whatsappUrl = `https://wa.me/91${cleanMobileNum.slice(-10)}`;
+  const safeOrderNumber = escapeHtml(params.orderNumber);
+  const safeCustomerName = escapeHtml(params.customerName);
+  const safeMobile = escapeHtml(params.mobile);
+  const safeNotes = params.notes ? escapeHtml(params.notes) : '';
 
   const emailSubject = `🎂 New Order #${params.orderNumber} from ${params.customerName} (₹${params.totalAmount})`;
 
@@ -56,7 +69,7 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>New Order ${params.orderNumber}</title>
+      <title>New Order ${safeOrderNumber}</title>
     </head>
     <body style="margin: 0; padding: 0; background-color: #FAF5EF; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
       
@@ -90,7 +103,7 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
                       <td>
                         <span style="font-size: 12px; color: #78350F; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Order Reference</span>
                         <div style="font-size: 24px; font-weight: 800; color: #B45309; font-family: Georgia, serif; margin-top: 2px;">
-                          ${params.orderNumber}
+                          ${safeOrderNumber}
                         </div>
                       </td>
                       <td align="right" valign="top">
@@ -113,19 +126,19 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FAF5EF; border-radius: 16px; padding: 16px 20px; border: 1px solid #EAD8C3;">
                     <tr>
                       <td style="padding: 6px 0; font-size: 14px; color: #451A03;">
-                        <strong>Name:</strong> ${params.customerName}
+                        <strong>Name:</strong> ${safeCustomerName}
                       </td>
                     </tr>
                     <tr>
                       <td style="padding: 6px 0; font-size: 14px; color: #451A03;">
-                        <strong>Phone:</strong> <a href="tel:${params.mobile}" style="color: #B45309; font-weight: 700; text-decoration: none;">${params.mobile}</a>
+                        <strong>Phone:</strong> <a href="tel:${safeMobile}" style="color: #B45309; font-weight: 700; text-decoration: none;">${safeMobile}</a>
                       </td>
                     </tr>
-                    ${params.notes ? `
+                    ${safeNotes ? `
                     <tr>
                       <td style="padding: 8px 0 2px 0; font-size: 13px; color: #78350F; border-top: 1px dashed #EAD8C3; margin-top: 6px;">
                         <strong>Notes / Instructions:</strong><br />
-                        <span style="color: #451A03; font-size: 13px; line-height: 1.5; display: block; margin-top: 4px; white-space: pre-wrap;">${params.notes}</span>
+                        <span style="color: #451A03; font-size: 13px; line-height: 1.5; display: block; margin-top: 4px; white-space: pre-wrap;">${safeNotes}</span>
                       </td>
                     </tr>
                     ` : ''}
@@ -179,8 +192,8 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                     <tr>
                       <td align="center" style="padding-right: 6px;">
-                        <a href="tel:${params.mobile}" style="display: block; background-color: #B45309; color: #FFFFFF; font-size: 13px; font-weight: 800; text-decoration: none; padding: 14px 20px; border-radius: 14px; text-align: center; box-shadow: 0 4px 12px rgba(180, 83, 9, 0.25);">
-                          📞 Call Customer (${params.mobile})
+                        <a href="tel:${safeMobile}" style="display: block; background-color: #B45309; color: #FFFFFF; font-size: 13px; font-weight: 800; text-decoration: none; padding: 14px 20px; border-radius: 14px; text-align: center; box-shadow: 0 4px 12px rgba(180, 83, 9, 0.25);">
+                          📞 Call Customer (${safeMobile})
                         </a>
                       </td>
                       <td align="center" style="padding-left: 6px;">
@@ -215,8 +228,54 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
     </html>
   `;
 
-  // 1. Primary Engine: Gmail Direct SMTP (100% Instant Delivery directly to Gmail Inbox)
-  if (gmailUser && gmailPass) {
+  // 1. Primary Engine: Resend API
+  const resendApiKey = (params.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+  const resendFrom = (
+    params.resendFromEmail ||
+    process.env.RESEND_FROM_EMAIL ||
+    'MyHomelyCake Orders <orders@myhomelycakes.com>'
+  ).trim();
+
+  let remainingRecipients = [...recipients];
+
+  if (resendApiKey) {
+    const resendClient = new Resend(resendApiKey);
+    const failedRecipients: string[] = [];
+
+    for (const recipient of recipients) {
+      try {
+        const res = await resendClient.emails.send({
+          from: resendFrom,
+          to: [recipient],
+          subject: emailSubject,
+          html: emailHtml,
+        });
+
+        if (res.error || !res.data?.id) {
+          console.error(`[RESEND ERROR] Failed sending to ${recipient}:`, res.error || 'Missing message ID');
+          failedRecipients.push(recipient);
+        } else {
+          console.log(`[RESEND SUCCESS] Sent order notification to ${recipient} (ID: ${res.data.id})`);
+        }
+      } catch (err) {
+        console.error(`[RESEND ERROR] Exception sending to ${recipient}:`, err);
+        failedRecipients.push(recipient);
+      }
+    }
+
+    remainingRecipients = failedRecipients;
+    if (remainingRecipients.length === 0) {
+      return { success: true, provider: 'resend' as const };
+    }
+  } else {
+    console.warn('[RESEND SKIPPED] RESEND_API_KEY is not configured; falling back to Gmail SMTP.');
+  }
+
+  // 2. Secondary Engine: Gmail Direct SMTP Fallback (only for unsent/failed recipients)
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim();
+
+  if (gmailUser && gmailPass && remainingRecipients.length > 0) {
     try {
       const transporter = nodemailer.createTransport({
         service: 'gmail',
@@ -226,7 +285,7 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
         },
       });
 
-      for (const recipient of recipients) {
+      for (const recipient of remainingRecipients) {
         const info = await transporter.sendMail({
           from: `"MyHomelyCake Orders" <${gmailUser}>`,
           to: recipient,
@@ -234,33 +293,14 @@ export async function sendAdminOrderEmail(params: SendEmailParams) {
           html: emailHtml,
         });
 
-        console.log(`[GMAIL SMTP SUCCESS] Sent order notification to ${recipient} (Message ID: ${info.messageId})`);
+        console.log(`[GMAIL SMTP FALLBACK SUCCESS] Sent order notification to ${recipient} (Message ID: ${info.messageId})`);
       }
 
-      return;
+      return { success: true, provider: 'gmail_smtp' as const };
     } catch (smtpErr) {
-      console.error('[GMAIL SMTP ERROR] Fallback to Resend API...', smtpErr);
+      console.error('[GMAIL SMTP ERROR] Fallback email sending failed:', smtpErr);
     }
   }
 
-  // 2. Secondary Engine: Resend API Fallback
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.RESEND_FROM_EMAIL || 'MyHomelyCake Orders <onboarding@resend.dev>';
-
-  if (resendApiKey) {
-    const resendClient = new Resend(resendApiKey);
-    for (const recipient of recipients) {
-      try {
-        const res = await resendClient.emails.send({
-          from: resendFrom,
-          to: [recipient],
-          subject: emailSubject,
-          html: emailHtml,
-        });
-        console.log(`[RESEND SUCCESS] Sent to ${recipient} (ID: ${res.data?.id})`);
-      } catch (err) {
-        console.error(`[RESEND ERROR] Failed sending to ${recipient}:`, err);
-      }
-    }
-  }
+  return { success: false };
 }
